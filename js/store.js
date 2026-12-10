@@ -72,9 +72,17 @@ export const store = {
 
   geminiKey: {
     get: () => localStorage.getItem(KEY_GEMINI) || '',
-    set: (k) => (k ? localStorage.setItem(KEY_GEMINI, k.trim()) : localStorage.removeItem(KEY_GEMINI)),
+    set: (k) => { const v = cleanKey(k); v ? localStorage.setItem(KEY_GEMINI, v) : localStorage.removeItem(KEY_GEMINI); return v; },
   },
 };
+
+// Pasted keys often carry spaces, line breaks, quotes or invisible characters (copy from a chat/notes app).
+// Keep only printable ASCII without whitespace; if a classic "AIza…" key is inside the text, take just that.
+export function cleanKey(raw) {
+  const s = String(raw ?? '').normalize('NFKC').replace(/[^\x21-\x7E]/g, '').replace(/^["'`]+|["'`]+$/g, '');
+  const m = s.match(/AIza[0-9A-Za-z_-]{30,}/);
+  return m ? m[0] : s;
+}
 
 export const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
 export const todayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

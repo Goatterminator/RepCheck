@@ -14,16 +14,22 @@ export const currentModel = () => store.get().settings.model || FALLBACK_MODEL;
 async function call(path, { method = 'GET', body, signal } = {}) {
   const key = store.geminiKey.get();
   if (!key) throw new Error('Nincs megadva Gemini API kulcs (Profil → Saját AI).');
-  const res = await fetch(`${BASE}/${path}`, {
-    method,
-    signal,
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(`${BASE}/${path}`, {
+      method,
+      signal,
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (e) {
+    if (e.name === 'AbortError') throw e;
+    throw new Error('Nem érem el a Google-t. Van internet? (Hálózati hiba)');
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const msg = data?.error?.message || `HTTP ${res.status}`;
-    if (res.status === 400 && /API key/i.test(msg)) throw new Error('Érvénytelen API kulcs.');
+    if ((res.status === 400 && /API key/i.test(msg)) || res.status === 401) throw new Error('A Google nem fogadta el a kulcsot. Másold ki újra az AI Studióból (Create API key), és ellenőrizd, hogy teljes-e.');
     if (res.status === 403) throw new Error('A kulcs nem jogosult erre (403). Ellenőrizd a Google AI Studióban.');
     if (res.status === 404) throw new Error(`A „${currentModel()}” modell nem elérhető. Válassz másikat a Profilban.`);
     if (res.status === 429) throw new Error('Túl sok kérés / elfogyott a keret (429). Próbáld kicsit később.');

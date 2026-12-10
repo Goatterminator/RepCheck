@@ -84,6 +84,7 @@ function bind(root) {
   root.querySelector('[data-redo]').addEventListener('click', () => { restartOnboarding(); go('#/onboarding'); });
   root.querySelector('[data-targets]').addEventListener('click', () => targetsSheet(rerender));
 
+  root.querySelector('[data-key]').addEventListener('input', (e) => { const t = root.querySelector('[data-test]'); if (t) t.disabled = !e.target.value.trim(); });
   root.querySelector('[data-eye]').addEventListener('click', () => {
     showKey = !showKey;
     const inp = root.querySelector('[data-key]');
@@ -91,13 +92,16 @@ function bind(root) {
     root.querySelector('[data-eye]').innerHTML = showKey ? icon.eyeOff : icon.eye;
   });
   root.querySelector('[data-savekey]').addEventListener('click', async () => {
-    const v = root.querySelector('[data-key]').value.trim();
-    if (v && !/^[\w-]{20,}$/.test(v)) { toast('Ez nem tűnik API kulcsnak'); return; }
-    store.geminiKey.set(v);
+    // format is not guessed here: Google's "Teszt" call is the real check
+    const v = store.geminiKey.set(root.querySelector('[data-key]').value);
     toast(v ? 'Kulcs mentve ezen az eszközön' : 'Kulcs törölve');
     if (v) await testKey(root); else rerender();
   });
-  root.querySelector('[data-test]')?.addEventListener('click', () => testKey(root));
+  root.querySelector('[data-test]')?.addEventListener('click', () => {
+    const typed = root.querySelector('[data-key]').value;
+    if (typed && typed !== store.geminiKey.get()) store.geminiKey.set(typed);
+    testKey(root);
+  });
   root.querySelector('[data-delkey]')?.addEventListener('click', async () => {
     if (await confirmSheet('Törlöd a Gemini kulcsot erről az eszközről?', { ok: 'Törlés', danger: true })) { store.geminiKey.set(''); models = null; rerender(); }
   });
