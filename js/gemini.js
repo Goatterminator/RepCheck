@@ -220,7 +220,8 @@ export function userContext() {
     `Korlátozások: ${(p.restrictions || []).map((k) => RESTRICTIONS[k]?.label).join(', ') || 'nincs'}${p.avoid ? `; kerülendő: ${p.avoid}` : ''}.`,
     `Főzési idő: ${{ fast: 'max 20 perc hétköznap', normal: 'kb. 30–45 perc', prep: 'meal prep, hétvégén főz előre' }[p.cookTime] || '–'}; költségkeret: ${{ low: 'spórolós', mid: 'átlagos', high: 'nem számít' }[p.budget] || '–'}.`,
     w ? `Testsúly-napló: ${w}.` : '',
-    s.program ? `Program: ${s.program.name} (${s.program.days.map((d) => d.name).join(', ')}).` : '',
+    s.program ? `Program: ${s.program.name} (${s.program.days.map((d) => `${d.name}${d.diff && d.diff !== 'mid' ? ` [${d.diff === 'hard' ? 'nehéz' : 'könnyű'}]` : ''}`).join(', ')}). Következő nap: ${s.program.days[s.program.next % s.program.days.length]?.name}: ${s.program.days[s.program.next % s.program.days.length]?.items.map((i) => `${exName(i.exId)} ${i.sets}×${i.reps}`).join(', ')}.` : '',
+    s.active ? `Épp edz: ${s.active.dayName} (${s.active.exercises.map((e) => exName(e.exId)).join(', ')}).` : '',
     last ? `Utolsó edzések:\n${last}` : 'Még nincs rögzített edzés.',
   ].filter(Boolean).join('\n');
 }

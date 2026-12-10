@@ -40,13 +40,13 @@ export function render(root) {
     <p class="tiny faint mt-8">Koppints a Víz kártyára: +250 ml. Ételt a receptnél tudsz hozzáadni.</p>
 
     ${next && !s.active ? `<div class="section">
-      <div class="section-head"><h2 class="h-md">Mai edzés</h2><a href="#/train">Program</a></div>
+      <div class="section-head"><h2 class="h-md">Mai edzés</h2><a href="#/train/day/${prog.next % prog.days.length}">Áttekintés</a></div>
       <div class="card">
         <div class="row between"><div><div class="eyebrow">${esc(prog.name)} · ${prog.next % prog.days.length + 1}/${prog.days.length}</div>
           <div class="h-lg mt-8">${esc(next.name)}</div><div class="small muted">${esc(next.focus)}</div></div>
           <span class="badge num">~${estMinutes(next)} p</span></div>
         <div class="small muted mt-12" style="line-height:1.7">${next.items.slice(0, 4).map((i) => esc(exName(i.exId))).join(' · ')}${next.items.length > 4 ? ` · +${next.items.length - 4}` : ''}</div>
-        <button class="btn lime block mt-16" data-start>${icon.play} Edzés indítása</button>
+        <div class="row mt-16"><a class="btn ghost grow" href="#/train/day/${prog.next % prog.days.length}">${icon.edit} Szerkesztés</a><button class="btn lime grow" data-start>${icon.play} Indítás</button></div>
       </div></div>` : ''}
 
     <div class="section">

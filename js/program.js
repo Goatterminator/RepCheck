@@ -1,5 +1,5 @@
 // Training program generator: days/week + environment + goal + level → split
-import { PATTERN_BY_ENV } from './data/exercises.js';
+import { PATTERN_BY_ENV, EXERCISES } from './data/exercises.js';
 import { uid } from './store.js';
 
 const T = {
@@ -27,12 +27,35 @@ const SPLITS = {
 };
 
 // sets × reps @ rest seconds by goal & role
-const SCHEME = {
+export const SCHEME = {
   strength: { main: [5, '5', 180], acc: [3, '8', 90] },
   muscle: { main: [4, '6–8', 150], acc: [3, '10–12', 75] },
   cut: { main: [3, '6–8', 120], acc: [3, '12–15', 60] },
   fit: { main: [3, '8', 90], acc: [3, '10–12', 60] },
 };
+const EXTRA = { power: [3, '5', 90], finisher: [2, '12', 60] };
+const LOWER = new Set(['lo1', 'lo2', 'legs', 'legs2', 'fbA', 'fbC']);
+
+export const GOAL_LABEL = { strength: 'Erő', muscle: 'Hipertrófia', cut: 'Szálkásítás', fit: 'Kondi' };
+export const DIFF_LABEL = { easy: 'Könnyű', mid: 'Közepes', hard: 'Nehéz' };
+const DIFF_D = { easy: -1, mid: 0, hard: 1 };
+const timedReps = (exId, reps) => (EXERCISES[exId]?.timed ? '30–45' : exId === 'farmer' || exId === 'suitcase' ? '30' : reps);
+
+// target for one item from goal + difficulty
+export function schemeFor(item, goal, diff = 'mid') {
+  const [sets, reps, rest] = EXTRA[item.role] || (SCHEME[goal] || SCHEME.fit)[item.role === 'main' ? 'main' : 'acc'];
+  return { sets: Math.max(1, Math.min(8, sets + (DIFF_D[diff] || 0))), reps: timedReps(item.exId, reps), rest: diff === 'hard' && item.role === 'main' ? rest + 30 : rest };
+}
+// difficulty change keeps the user's own edits: only shifts the set count
+export function shiftDiff(day, from = 'mid', to = 'mid') {
+  const d = (DIFF_D[to] || 0) - (DIFF_D[from] || 0);
+  day.items.forEach((it) => { it.sets = Math.max(1, Math.min(8, it.sets + d)); });
+  day.diff = to;
+}
+export function applyGoal(day, goal) {
+  day.items.forEach((it) => Object.assign(it, schemeFor(it, goal, day.diff || 'mid')));
+  day.goal = goal;
+}
 
 export function generateProgram(profile) {
   const days = Math.min(6, Math.max(2, +profile.days || 3));
@@ -48,14 +71,19 @@ export function generateProgram(profile) {
       const t = T[key];
       let slots = t.slots;
       if (beginner) slots = slots.slice(0, 5); // shorter sessions while learning the lifts
+      // more variety once the basics are there
+      if (profile.level === 'adv' && LOWER.has(key)) slots = [['power', 'power'], ...slots];
+      if (!beginner && (profile.goal === 'cut' || profile.goal === 'fit')) slots = [...slots, ['finisher', 'finisher']];
       return {
         id: uid(),
         name: t.name,
         focus: t.focus,
+        goal: profile.goal || 'fit',
+        diff: 'mid',
         items: slots.map(([pattern, role]) => {
-          const [sets, reps, rest] = scheme[role];
           const exId = PATTERN_BY_ENV[pattern][env];
-          return { exId, sets: beginner && role === 'main' ? Math.max(3, sets - 1) : sets, reps: exId === 'plank' ? '30–45' : reps, rest, role };
+          const sc = schemeFor({ exId, role }, profile.goal, 'mid');
+          return { exId, sets: beginner && role === 'main' ? Math.max(3, sc.sets - 1) : sc.sets, reps: sc.reps, rest: sc.rest, role };
         }),
       };
     }),

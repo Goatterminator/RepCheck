@@ -1,6 +1,6 @@
 /* RepCheck service worker — offline app shell (cache first, versioned).
    Bump VERSION on every release so clients get the "Új verzió" prompt. */
-const VERSION = 'repcheck-v1.1.2';
+const VERSION = 'repcheck-v1.2.0';
 const SHELL = [
   './',
   './index.html',
@@ -19,6 +19,11 @@ const SHELL = [
   './js/components.js',
   './js/gemini.js',
   './js/data/exercises.js',
+  './js/figure/rig.js',
+  './js/figure/props.js',
+  './js/figure/motions.js',
+  './js/figure/viewer.js',
+  './js/vendor/three.min.js',
   './js/data/recipes.js',
   './js/views/onboarding.js',
   './js/views/today.js',

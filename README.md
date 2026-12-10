@@ -5,9 +5,13 @@ Mobilra tervezett edzésnapló és receptalkalmazás (PWA). Build lépés és sz
 ## Funkciók
 
 - **Onboarding kérdőív**: testadatok, cél, aktivitás, edzéshelyszín, szint, heti napok, ízvilág, kedvelt alapanyagok, korlátozások, főzési idő, költségkeret. Ebből számolja a napi kalória- és makrócélt (Mifflin–St Jeor), és ebből generálja az edzésprogramot.
+- **Edzés áttekintő**: a nap gyakorlatai fogóval átrendezhetők, cserélhetők, bővíthetők. A nehézség (könnyű, közepes, nehéz) és a cél (erő, hipertrófia, szálkásítás, kondi) egy koppintással átírja a szetteket, az ismétléseket és a pihenőt. Itt indítod az edzést.
+- **Aktív edzés (fókusz mód)**: élő összidő (a szünet levonódik), állapotjelző (fut, pihenő, szünet), súly- és ismétlés-léptető eszközfüggő lépésközzel, **Kész** gomb, beépített pihenőidő (−15, +15, kihagy), Szünet/Stop, a hátralévő gyakorlatok listája. A régi táblázatos nézet is elérhető.
+- **3D figura**: emberi arányú manöken, amely minden gyakorlatnál mutatja a mozgást a megfelelő eszközzel (pad, gép, csiga, rúd, kézisúlyzó, kettlebell, doboz stb.). Ujjal forgatható, és csak az edzésnézetben töltődik be.
+- **90 gyakorlat**: szabadsúlyos, gépes, kábeles, testsúlyos, robbanékony, core és finisher kategóriában.
 - **Edzésnapló**: szettek, ismétlések és súlyok rögzítése, az előző alkalom értékei helyőrzőként, pihenőidő-stopper (hang és rezgés), összehasonlítás az előző alkalommal (e1RM és volumen), rekordjelzés, haladási grafikon, testsúlynapló.
 - **Receptek**: 35 beépített recept 3 nehézségi szinten, a profilod alapján rangsorolva. A korlátozásaidba ütköző receptek rejtve maradnak. Az alapanyaglista adagszámra skálázható, a makrók adagonként látszanak, és a receptet egy gombbal hozzáadhatod a napi bevitelhez.
-- **Saját AI (Gemini)**: a saját API kulcsoddal működik. Látja a profilodat, a makróidat és az utolsó edzéseidet. Tud recepteket generálni (nehézség szerint vagy az otthon lévő alapanyagokból), meglévő receptet átalakítani, kikérdezni téged, és elemezni az edzéseidet.
+- **Saját AI (Gemini)**: a saját API kulcsoddal működik. Látja a profilodat, a makróidat és az utolsó edzéseidet. A válasz élőben jelenik meg, időkorlát után hibaüzenet, megszakítás és újraküldés van. Tud recepteket generálni (nehézség szerint vagy az otthon lévő alapanyagokból), meglévő receptet átalakítani, kikérdezni téged, és elemezni az edzéseidet.
 - **Adatok**: minden a böngésző `localStorage`-ában tárolódik. JSON export és import is van.
 
 ## Android app (APK)
@@ -49,6 +53,7 @@ Ha módosítasz egy fájlt, emeld meg a `VERSION` értékét a `service-worker.j
 - Kulcsot itt kérhetsz: https://aistudio.google.com → *Get API key*.
 - Az appban: **Profil → Saját AI → kulcs → Mentés → Teszt**. A teszt betölti a kulcsodhoz elérhető modelleket, és kiválaszt egy alapértelmezett modellt.
 - A kulcs **csak** a böngésző `localStorage`-ában van (`repcheck.geminiKey`). Nincs benne a kódban, nem kerül a repóba, és a JSON exportnak sem része. Csak a `generativelanguage.googleapis.com` kapja meg.
+- Ingyenes kulcshoz a **Flash-Lite** modell ajánlott, ennek a legnagyobb az ingyenes kerete. Számlázás nélkül a Google nem von le pénzt, legfeljebb a napi keret fogy el.
 - Mivel a kulcs a böngészőből megy közvetlenül a Google-hoz, érdemes az AI Studióban korlátozni (például API-korlátozással, kvótával).
 
 ## Felépítés
@@ -70,6 +75,8 @@ js/program.js           edzésprogram-generátor
 js/cookbook.js          recept szűrés / rangsor / skálázás
 js/nutrition.js         kalória- és makrócélok
 js/timer.js             pihenőidő-stopper
+js/figure/              3D figura (rig, mozgások, eszközök, nézet)
+js/vendor/three.min.js  three.js r187 részhalmaz (MIT licenc, three.LICENSE.txt)
 js/data/                gyakorlatok, receptek
 js/views/               képernyők (onboarding, ma, edzés, receptek, AI, profil)
 ```

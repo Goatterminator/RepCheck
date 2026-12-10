@@ -33,6 +33,7 @@ function route({ keepScroll = false } = {}) {
   if (!store.get().profile && name !== 'onboarding') { go('#/onboarding'); return; }
   if (!VIEWS[name]) { go('#/today'); return; }
   document.body.classList.toggle('no-nav', name === 'onboarding');
+  document.body.classList.remove('focus-mode'); // the active-workout view sets it again
   const tabName = name === 'recipe' ? 'recipes' : name;
   nav.querySelectorAll('a').forEach((a) => { const on = a.dataset.tab === tabName; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
   const key = location.hash;
