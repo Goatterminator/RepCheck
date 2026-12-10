@@ -1,6 +1,7 @@
 // Rest timer: floating pill, survives reloads (endsAt persisted), beep + vibration
 import { store } from './store.js';
 import { fmt, haptic } from './ui.js';
+import { scheduleRestNotification, cancelRestNotification } from './native.js';
 
 let el, tick, audioCtx, finishedAt = 0;
 
@@ -30,11 +31,13 @@ export function startRest(seconds) {
   const sec = Math.max(10, Math.round(seconds));
   store.update((s) => { s.timer = { endsAt: Date.now() + sec * 1000, total: sec }; }, { silent: true });
   finishedAt = 0;
+  scheduleRestNotification(store.get().timer.endsAt);
   render();
 }
 
 export function stopRest() {
   store.update((s) => { s.timer = null; }, { silent: true });
+  cancelRestNotification();
   clearInterval(tick); tick = null;
   el?.remove(); el = null;
   document.body.classList.remove('has-timer');
@@ -44,6 +47,7 @@ function adjust(delta) {
   store.update((s) => { if (s.timer) { s.timer.endsAt += delta * 1000; s.timer.total = Math.max(10, s.timer.total + delta); } }, { silent: true });
   finishedAt = 0;
   el?.classList.remove('done');
+  if (store.get().timer) scheduleRestNotification(store.get().timer.endsAt);
   update();
 }
 

@@ -6,6 +6,7 @@ import { listModels, pickDefault, currentModel } from '../gemini.js';
 import { restart as restartOnboarding } from './onboarding.js';
 import { applyTheme, installState, promptInstall, checkForUpdate, APP_VERSION } from '../pwa.js';
 import { go } from '../router.js';
+import { shareJsonFile } from '../native.js';
 
 let showKey = false;
 let models = null;
@@ -58,9 +59,10 @@ export function render(root, parts, query) {
 
     <div class="section"><div class="section-head"><h2 class="h-md">Alkalmazás</h2><span class="tiny faint num">v${APP_VERSION}</span></div>
       <div class="list">
-        ${inst.installed ? `<div class="list-item">${icon.phone}<span class="grow">Telepítve a kezdőképernyőre</span>${icon.check.replace('<svg', '<svg style="width:20px;height:20px;color:var(--accent-text)"')}</div>`
+        ${inst.native ? `<div class="list-item">${icon.phone}<span class="grow">Android alkalmazás<div class="small muted">Új verzió: töltsd le a legfrissebb APK-t a GitHub Releases oldalról, és telepítsd rá a régire. Az adataid megmaradnak.</div></span></div>`
+          : inst.installed ? `<div class="list-item">${icon.phone}<span class="grow">Telepítve a kezdőképernyőre</span>${icon.check.replace('<svg', '<svg style="width:20px;height:20px;color:var(--accent-text)"')}</div>`
           : `<button class="list-item" data-install>${icon.phone}<span class="grow">Telepítés a kezdőképernyőre<div class="small muted">${inst.canPrompt ? 'Egy koppintás' : inst.ios ? 'Safari: Megosztás → Főképernyőhöz adás' : 'Böngésző menü → Alkalmazás telepítése'}</div></span><span class="chev">${icon.chev}</span></button>`}
-        <button class="list-item" data-update>${icon.refresh}<span class="grow">Frissítés keresése</span></button>
+        ${inst.native ? '' : `<button class="list-item" data-update>${icon.refresh}<span class="grow">Frissítés keresése</span></button>`}
       </div>
       <p class="tiny faint center mt-16">RepCheck · minden adat a készüléken marad</p>
     </div>
@@ -123,7 +125,7 @@ function bind(root) {
     else if (r === 'manual') sheet(`<p style="margin-top:0;line-height:1.6">Chrome / Samsung Internet: nyisd meg a böngésző menüjét (⋮ vagy ☰), és válaszd a <b>Hozzáadás a kezdőképernyőhöz</b> / <b>Alkalmazás telepítése</b> lehetőséget.</p>`, { title: 'Telepítés' });
     else if (r === 'accepted') rerender();
   });
-  root.querySelector('[data-update]').addEventListener('click', async () => {
+  root.querySelector('[data-update]')?.addEventListener('click', async () => {
     const r = await checkForUpdate();
     toast(r === 'none' ? 'A legfrissebb verziót használod' : r === 'found' ? 'Új verzió töltődik…' : 'Offline vagy nincs service worker');
   });
@@ -147,10 +149,12 @@ async function testKey(root) {
   const y = window.scrollY; render(root, [], {}); window.scrollTo(0, y);
 }
 
-function exportData() {
+async function exportData() {
   flush();
-  const blob = new Blob([JSON.stringify(store.export(), null, 2)], { type: 'application/json' });
+  const text = JSON.stringify(store.export(), null, 2);
   const name = `repcheck-mentes-${new Date().toISOString().slice(0, 10)}.json`;
+  try { if (await shareJsonFile(name, text)) return; } catch (e) { toast('Megosztás sikertelen: ' + (e.message || e)); return; }
+  const blob = new Blob([text], { type: 'application/json' });
   const file = new File([blob], name, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] }) && /Android|iPhone|iPad/i.test(navigator.userAgent)) {
     navigator.share({ files: [file], title: 'RepCheck mentés' }).catch(() => download(blob, name));

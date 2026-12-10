@@ -1,0 +1,21 @@
+{
+  "appId": "com.repcheck.app",
+  "appName": "RepCheck",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#0D0E0C",
+    "allowMixedContent": false,
+    "captureInput": true
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "native",
+      "initialViewportFitValueHint": "cover",
+      "style": "DARK"
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_repcheck",
+      "iconColor": "#C8F04B"
+    }
+  }
+}

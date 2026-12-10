@@ -1,4 +1,5 @@
 // UI helpers: escaping, icons, toast, bottom sheet, formatting
+import { nativeHaptic } from './native.js';
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
@@ -119,7 +120,10 @@ export function confirmSheet(text, { ok = 'Rendben', danger = false } = {}) {
   });
 }
 
-export function haptic(ms = 10) { try { navigator.vibrate?.(ms); } catch { /* noop */ } }
+export function haptic(ms = 10) {
+  if (nativeHaptic(ms)) return;
+  try { navigator.vibrate?.(ms); } catch { /* noop */ }
+}
 
 // tiny markdown (bold, italics, lists, code, paragraphs) — escaped first
 export function md(text) {

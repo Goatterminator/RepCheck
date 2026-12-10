@@ -10,6 +10,24 @@ Mobilra tervezett edzésnapló és receptalkalmazás (PWA). Build lépés és sz
 - **Saját AI (Gemini)**: a saját API kulcsoddal működik. Látja a profilodat, a makróidat és az utolsó edzéseidet. Tud recepteket generálni (nehézség szerint vagy az otthon lévő alapanyagokból), meglévő receptet átalakítani, kikérdezni téged, és elemezni az edzéseidet.
 - **Adatok**: minden a böngésző `localStorage`-ában tárolódik. JSON export és import is van.
 
+## Android app (APK)
+
+Minden push után a **GitHub Actions** megépíti az APK-t, és kiteszi a **Releases** oldalra:
+`https://github.com/Goatterminator/RepCheck/releases/latest`
+
+**Telepítés telefonra**
+1. Nyisd meg a fenti linket a telefonon, és töltsd le a `RepCheck-v…apk` fájlt.
+2. Nyisd meg a letöltött fájlt. Az Android megkérdezi, hogy engedélyezed-e a telepítést ebből a forrásból (Chrome / Saját fájlok): engedélyezd.
+3. Első indításkor az app engedélyt kér értesítésekre (ez kell a pihenő végi jelzéshez).
+
+**Frissítés:** töltsd le az újabb APK-t, és telepítsd rá a régire. Az adataid megmaradnak, mert minden build ugyanazzal a kulccsal van aláírva. **Eltávolításkor viszont az adatok törlődnek**, ezért előtte készíts mentést: Profil → Mentés JSON fájlba.
+
+**Natív funkciók az APK-ban:** az app teljesen offline fut a csomagból, a hardveres vissza gomb az appon belül lép vissza, van rezgés, a pihenő végén akkor is jön értesítés, ha a képernyő ki van kapcsolva, az export a megosztás menün át megy (Drive, Fájlok, e-mail), a rendszersávok pedig követik a témát.
+
+**Aláírás:** alapból a repóban lévő, nem titkos `android/app/repcheck-shared.keystore` írja alá az APK-t (a jelszava `android`). Ez személyes használatra rendben van, de mivel a repó publikus, elvben bárki tudna ugyanezzel a kulccsal aláírt APK-t készíteni. Ha saját, privát kulcsot szeretnél, add hozzá a repóhoz (Settings → Secrets and variables → Actions) ezt a négy secretet: `RC_KEYSTORE_BASE64` (a .jks fájl base64-ben), `RC_KEYSTORE_PASSWORD`, `RC_KEY_ALIAS`, `RC_KEY_PASSWORD`. A workflow ezután automatikusan azt használja. Kulcsváltás után az új APK nem települ rá a régire: exportálj, távolítsd el az appot, telepítsd az újat, majd importálj.
+
+**Helyi build** (Android SDK és JDK 21 kell hozzá): `npm ci && npm run sync && cd android && ./gradlew assembleRelease`
+
 ## Futtatás GitHub Pages-en
 
 1. Töltsd fel a repó tartalmát (a gyökérben van az `index.html`).
@@ -43,6 +61,10 @@ css/app.css             dizájn (sötét/világos téma, safe-area)
 js/app.js               router + navigáció
 js/store.js             localStorage állapot, export/import
 js/pwa.js               téma, SW regisztráció/frissítés, telepítés
+js/native.js            Capacitor híd (vissza gomb, rezgés, értesítés, megosztás)
+android/                Capacitor Android projekt
+scripts/build-web.mjs   web fájlok másolása a www/ mappába
+.github/workflows/      APK build + Release
 js/gemini.js            Gemini kliens + kontextus + strukturált receptgenerálás
 js/program.js           edzésprogram-generátor
 js/cookbook.js          recept szűrés / rangsor / skálázás

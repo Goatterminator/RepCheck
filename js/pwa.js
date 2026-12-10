@@ -1,8 +1,9 @@
 // Theme, service worker registration/update and install prompt
 import { store } from './store.js';
 import { toast } from './ui.js';
+import { isNative, setSystemBars } from './native.js';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 
 // ---------- theme ----------
 const mq = window.matchMedia('(prefers-color-scheme: light)');
@@ -11,6 +12,7 @@ export function applyTheme() {
   const theme = pref === 'system' ? (mq.matches ? 'light' : 'dark') : pref;
   document.documentElement.dataset.theme = theme;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#F2F2EE' : '#0D0E0C');
+  setSystemBars(theme);
 }
 mq.addEventListener?.('change', applyTheme);
 
@@ -20,9 +22,9 @@ window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); defe
 window.addEventListener('appinstalled', () => { deferred = null; toast('RepCheck telepítve'); });
 
 export function installState() {
-  const installed = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const installed = isNative || window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  return { installed, ios, canPrompt: !!deferred };
+  return { installed, ios, canPrompt: !!deferred, native: isNative };
 }
 export async function promptInstall() {
   if (deferred) {
@@ -44,7 +46,8 @@ function offerUpdate(worker) {
 }
 
 export async function registerSW() {
-  if (!('serviceWorker' in navigator)) return;
+  // the Android app ships its files inside the APK and updates via a new APK
+  if (isNative || !('serviceWorker' in navigator)) return;
   try {
     reg = await navigator.serviceWorker.register('./service-worker.js', { scope: './' });
     if (reg.waiting && navigator.serviceWorker.controller) offerUpdate(reg.waiting);

@@ -1,0 +1,16 @@
+node_modules/
+www/
+# signing material — never commit
+*.jks
+*.keystore
+keystore.properties
+# android build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/build/
+android/local.properties
+android/.idea/
+*.apk
+*.aab
+!android/app/repcheck-shared.keystore
