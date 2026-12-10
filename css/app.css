@@ -516,3 +516,7 @@ body.no-nav .rest-pill { bottom: calc(var(--sab) + 16px); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+.typing-msg { display: inline-flex; align-items: center; gap: 10px; }
+.typing-cancel { font-size: 13px; font-weight: 600; color: var(--muted); padding: 4px 10px; border-radius: 999px; background: var(--surface-2); }
+.retry-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+.typing-msg [data-sec] { white-space: nowrap; }

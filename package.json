@@ -1,6 +1,6 @@
 {
   "name": "repcheck",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
   "description": "RepCheck – edzésnapló, személyre szabott receptek és saját Gemini AI (PWA + Android)",
   "scripts": {

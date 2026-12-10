@@ -9,6 +9,8 @@ import { go } from '../router.js';
 
 let busy = false;
 let ctxRecipe = null;
+let abortCtl = null;
+let prefill = '';
 
 const QUICK = [
   ['recipe', 'Új recept'],
@@ -28,6 +30,7 @@ const TRANSFORMS = [
 
 export function render(root, parts, query) {
   if (query.recipe) ctxRecipe = getRecipe(query.recipe) || null;
+  if (query.q) { prefill = query.q; history.replaceState(null, '', '#/ai'); }
   const s = store.get();
   const key = hasKey();
   root.innerHTML = `<div class="view">
@@ -44,6 +47,7 @@ export function render(root, parts, query) {
         <p class="tiny faint mt-8">Vagy írd le lent, mit változtassak rajta.</p></div>` : ''}
     <div class="chips mt-12">${QUICK.map(([k, l]) => `<button class="chip" data-q="${k}">${l}</button>`).join('')}</div>
     <div class="chat mt-16" data-chat>${s.chat.length ? s.chat.map(msgHtml).join('') : `<div class="empty small"><div class="em">💬</div>Kérdezz bármit az edzésedről, étrendedről — látom a céljaidat, makróidat és az utolsó edzéseidet.</div>`}</div>
+    ${retryRow(s)}
     <div class="ai-pad"></div>
   </div>
   <div class="composer"><div class="composer-inner">
@@ -72,6 +76,15 @@ function msgHtml(m, idx) {
   return `<div class="msg ${m.role}${m.err ? ' err' : ''}">${m.role === 'user' ? esc(m.text).replace(/\n/g, '<br>') : md(m.text)}</div>`;
 }
 
+// last real message is the user's and nothing answered it (app killed, timeout, error)
+function unanswered(chat) {
+  const real = chat.filter((m) => !m.err);
+  return real.length && real[real.length - 1].role === 'user' && !real[real.length - 1].task;
+}
+function retryRow(s) {
+  return !busy && unanswered(s.chat) ? `<div class="retry-row" data-retryrow><span class="small muted">Erre nem jött válasz.</span><button class="btn sm ghost" data-retry>${icon.refresh} Újraküldés</button></div>` : '';
+}
+
 function scrollBottom() { requestAnimationFrame(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' })); }
 
 function append(m) {
@@ -83,39 +96,79 @@ function append(m) {
   scrollBottom();
 }
 
+let typingTick = null;
 function typing(on) {
+  clearInterval(typingTick);
   const host = document.querySelector('[data-chat]');
-  host?.querySelector('[data-typing]')?.remove();
-  if (on && host) { host.insertAdjacentHTML('beforeend', '<div class="msg model" data-typing><span class="typing"><i></i><i></i><i></i></span></div>'); scrollBottom(); }
+  document.querySelectorAll('[data-typing]').forEach((x) => x.remove());
+  if (!on || !host) return;
+  host.insertAdjacentHTML('beforeend', `<div class="msg model typing-msg" data-typing><span class="typing"><i></i><i></i><i></i></span><span class="tiny faint num" data-sec></span><button class="typing-cancel" data-cancel>Mégse</button></div>`);
+  const t0 = Date.now();
+  typingTick = setInterval(() => {
+    const el = document.querySelector('[data-typing] [data-sec]');
+    if (!el) return;
+    const sec = Math.round((Date.now() - t0) / 1000);
+    el.textContent = sec >= 3 ? `gondolkodik… ${sec} mp` : '';
+  }, 500);
+  scrollBottom();
 }
 
-async function run(userText, task) {
+// live bubble while the answer streams in (re-created if the view re-rendered)
+let streamRaf = 0;
+function streamTo(text) {
+  cancelAnimationFrame(streamRaf);
+  streamRaf = requestAnimationFrame(() => {
+    const host = document.querySelector('[data-chat]');
+    if (!host) return;
+    let el = host.querySelector('[data-stream]');
+    if (!el) {
+      typing(false);
+      host.querySelector('.empty')?.remove();
+      host.insertAdjacentHTML('beforeend', '<div class="msg model" data-stream></div>');
+      el = host.querySelector('[data-stream]');
+    }
+    el.innerHTML = md(text);
+    if (window.innerHeight + window.scrollY > document.body.scrollHeight - 160) window.scrollTo(0, document.body.scrollHeight);
+  });
+}
+function clearStream() { cancelAnimationFrame(streamRaf); document.querySelectorAll('[data-stream]').forEach((x) => x.remove()); }
+
+async function run(userText, task, isTask = true) {
   if (busy) return;
   if (!hasKey()) { toast('Előbb add meg a Gemini kulcsot'); go('#/profile?ai=1'); return; }
   busy = true;
-  if (userText) append({ role: 'user', text: userText });
+  document.querySelector('[data-retryrow]')?.remove();
+  if (userText) append(isTask ? { role: 'user', text: userText, task: true } : { role: 'user', text: userText });
+  abortCtl = new AbortController();
   typing(true);
+  let partial = '';
   try {
-    const res = await task();
-    typing(false);
+    const res = await task(abortCtl.signal, (t) => { partial = t; streamTo(t); });
+    typing(false); clearStream();
     append(res);
   } catch (e) {
-    typing(false);
-    append({ role: 'model', text: e.message || 'Hiba történt.', err: true });
-  } finally { busy = false; }
+    typing(false); clearStream();
+    if (partial) append({ role: 'model', text: partial + '\n\n_(a válasz megszakadt)_' });
+    if (e.name !== 'AbortError') append({ role: 'model', text: e.message || 'Hiba történt.', err: true });
+    else toast('Megszakítva');
+  } finally {
+    busy = false; abortCtl = null;
+    const host = document.querySelector('[data-chat]');
+    if (host && unanswered(store.get().chat)) host.insertAdjacentHTML('afterend', retryRow(store.get()));
+  }
 }
 
 function sendChat(text) {
-  run(text, async () => {
+  run(text, async (signal, onText) => {
     const hist = store.get().chat.filter((m) => !m.err).map((m) => ({ role: m.role, text: m.recipes?.length ? `${m.text || ''}\n[Generált recept(ek): ${m.recipes.map((r) => r.t).join(', ')}]` : m.text }));
-    return { role: 'model', text: await chat(hist) };
-  });
+    return { role: 'model', text: await chat(hist, { signal, onText }) };
+  }, false);
 }
 
 function sendTransform(instruction, label) {
   const r = ctxRecipe;
-  run(`${label || instruction} → ${r.t}`, async () => {
-    const list = await transformRecipe(recipeToText(r), instruction);
+  run(`${label || instruction} → ${r.t}`, async (signal) => {
+    const list = await transformRecipe(recipeToText(r), instruction, { signal });
     if (!list.length) throw new Error('Nem jött használható recept.');
     return { role: 'model', text: '', recipes: list };
   });
@@ -141,8 +194,8 @@ function recipeSheet(focusPantry) {
     if (focusPantry && !pantry) { toast('Írd be, mi van otthon'); return; }
     close();
     const label = `Új ${diff ? DIFF[diff].toLowerCase() + ' ' : ''}recept${meal ? ` (${MEALS[meal].toLowerCase()})` : ''}${pantry ? ` ebből: ${pantry}` : ''}${extra ? ` — ${extra}` : ''}`;
-    run(label, async () => {
-      const list = await generateRecipes({ count: 1, difficulty: diff && DIFF[diff], meal: meal && MEALS[meal], pantry, extra });
+    run(label, async (signal) => {
+      const list = await generateRecipes({ count: 1, difficulty: diff && DIFF[diff], meal: meal && MEALS[meal], pantry, extra, signal });
       if (!list.length) throw new Error('Nem jött használható recept.');
       return { role: 'model', text: '', recipes: list };
     });
@@ -180,6 +233,16 @@ function bind(root) {
     if (k === 'today') return sendChat('A mai bevitelem és a céljaim alapján mit egyek még ma? Adj 2 konkrét opciót grammokkal.');
     if (k === 'training') return sendChat('Elemezd röviden az utolsó edzéseimet: hol fejlődöm, hol stagnálok, és mit változtassak a következő héten? Max. 6 pont.');
   }));
+  if (prefill) { input.value = prefill; prefill = ''; grow(); setTimeout(() => input.focus(), 250); }
+  if (!root.dataset.aiBound) root.dataset.aiBound = '1', root.addEventListener('click', (e) => {
+    if (e.target.closest('[data-cancel]')) { abortCtl?.abort(); return; }
+    if (e.target.closest('[data-retry]')) {
+      // drop the error bubbles after the unanswered question, then ask again
+      store.update((s) => { while (s.chat.length && s.chat[s.chat.length - 1].err) s.chat.pop(); }, { silent: true });
+      render(root, [], {});
+      sendChat(null);
+    }
+  });
   root.querySelector('[data-chat]').addEventListener('click', (e) => {
     const b = e.target.closest('[data-save]'); if (!b) return;
     const [idx, rid] = b.dataset.save.split(':');

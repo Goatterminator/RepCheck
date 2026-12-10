@@ -2,7 +2,7 @@
 import { store, flush } from '../store.js';
 import { esc, icon, fmt, toast, confirmSheet, sheet } from '../ui.js';
 import { GOALS, calcTargets } from '../nutrition.js';
-import { listModels, pickDefault, currentModel } from '../gemini.js';
+import { listModels, pickDefault, currentModel, ping } from '../gemini.js';
 import { restart as restartOnboarding } from './onboarding.js';
 import { applyTheme, installState, promptInstall, checkForUpdate, APP_VERSION } from '../pwa.js';
 import { go } from '../router.js';
@@ -10,6 +10,7 @@ import { shareJsonFile, isNative } from '../native.js';
 
 let showKey = false;
 let models = null;
+let pingNote = '';
 
 export function render(root, parts, query) {
   const s = store.get();
@@ -33,12 +34,13 @@ export function render(root, parts, query) {
     <div class="section" id="ai"><div class="section-head"><h2 class="h-md">Saját AI (Gemini)</h2>${key ? '<span class="badge lime">Aktív</span>' : '<span class="badge">Nincs kulcs</span>'}</div>
       <div class="card">
         <div class="field"><label for="gkey">Gemini API kulcs</label>
-          <div class="input-wrap"><input id="gkey" class="input" data-key type="${showKey ? 'text' : 'password'}" value="${esc(key)}" placeholder="AIza…" autocomplete="off" autocapitalize="off" spellcheck="false" style="padding-right:52px">
+          <div class="input-wrap"><input id="gkey" class="input" data-key type="${showKey ? 'text' : 'password'}" value="${esc(key)}" placeholder="AQ.… vagy AIza…" autocomplete="off" autocapitalize="off" spellcheck="false" style="padding-right:52px">
           <button class="suffix-btn" data-eye aria-label="${showKey ? 'Kulcs elrejtése' : 'Kulcs megjelenítése'}">${showKey ? icon.eyeOff : icon.eye}</button></div></div>
         <div class="row mt-12"><button class="btn sm primary grow" data-savekey>Mentés</button><button class="btn sm ghost grow" data-test ${key ? '' : 'disabled'}>Teszt</button>${key ? `<button class="btn sm danger" data-delkey aria-label="Kulcs törlése">${icon.trash}</button>` : ''}</div>
         <div class="field mt-16"><label for="gmodel">Modell</label>
           <select id="gmodel" class="input" data-model>${(models || [{ id: currentModel(), label: currentModel() }]).map((m) => `<option value="${esc(m.id)}" ${m.id === currentModel() ? 'selected' : ''}>${esc(m.label)} (${esc(m.id)})</option>`).join('')}</select></div>
-        <div class="small muted mt-8" data-aistatus>${models ? `${models.length} elérhető modell betöltve.` : 'A „Teszt” betölti a kulcsodhoz elérhető modelleket.'}</div>
+        <div class="tiny faint mt-8">Ingyenes kulcshoz a <b>Flash-Lite</b> ajánlott: ennek a legnagyobb a napi kerete, és ez a leggyorsabb.</div>
+        <div class="small muted mt-8" data-aistatus>${models ? `${models.length} elérhető modell betöltve.${pingNote ? ' ' + esc(pingNote) : ''}` : 'A „Teszt” betölti a modelleket, és kipróbálja, hogy a kiválasztott modell tényleg válaszol-e.'}</div>
         ${key ? '' : `<div class="card flat mt-16" style="background:var(--surface-2);border:0">
           <div class="h-sm">Így szerzel kulcsot (ingyenes, 1 perc)</div>
           <ol class="small" style="padding-left:20px;margin:10px 0 12px;line-height:1.7">
@@ -146,17 +148,27 @@ function bind(root) {
 async function testKey(root) {
   const st = root.querySelector('[data-aistatus]');
   st.textContent = 'Kapcsolódás…';
+  pingNote = '';
   try {
     models = await listModels();
     if (!models.length) throw new Error('A kulcs működik, de nem találtam szöveges Gemini modellt.');
     const cur = store.get().settings.model;
     if (!cur || !models.some((m) => m.id === cur)) store.update((s) => { s.settings.model = pickDefault(models); }, { silent: true });
-    toast('Kapcsolat rendben ✓');
   } catch (e) {
     models = null;
     st.textContent = e.message;
     toast(e.message);
     return;
+  }
+  // the model list only proves the key; a tiny real answer proves the model
+  st.textContent = `${models.length} modell betöltve. ${currentModel()} kipróbálása…`;
+  try {
+    const ms = await ping();
+    pingNote = `A ${currentModel()} válaszol (${(ms / 1000).toFixed(1)} mp).${ms > 8000 ? ' Lassú: a Flash-Lite gyorsabb.' : ''}`;
+    toast('Kapcsolat rendben ✓');
+  } catch (e) {
+    pingNote = `A ${currentModel()} nem válaszolt: ${e.message} Válassz másik modellt, és nyomd meg újra a Tesztet.`;
+    toast('A kulcs jó, de a modell nem válaszolt');
   }
   const y = window.scrollY; render(root, [], {}); window.scrollTo(0, y);
 }

@@ -11,31 +11,159 @@ export const FALLBACK_MODEL = 'gemini-2.5-flash';
 export const hasKey = () => !!store.geminiKey.get();
 export const currentModel = () => store.get().settings.model || FALLBACK_MODEL;
 
-async function call(path, { method = 'GET', body, signal } = {}) {
+const FIRST_BYTE_MS = 30000; // no sign of life → give up
+const TOTAL_MS = 90000;
+
+function timeoutError(ms) {
+  return new Error(`Nem jött válasz ${Math.round(ms / 1000)} mp alatt. Próbáld újra, vagy válassz gyorsabb modellt (pl. Flash-Lite) a Profilban.`);
+}
+
+// AbortController that fires on the caller's signal or on a timer
+function controller(signal, ms) {
+  const ac = new AbortController();
+  let why = null;
+  const onAbort = () => { why = 'cancel'; ac.abort(); };
+  if (signal) { if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true }); }
+  let t = null;
+  const arm = (d) => { clearTimeout(t); t = setTimeout(() => { why = why || `timeout:${d}`; ac.abort(); }, d); };
+  if (ms) arm(ms);
+  return {
+    signal: ac.signal,
+    arm,
+    done() { clearTimeout(t); signal?.removeEventListener('abort', onAbort); },
+    error(e) {
+      if (why === 'cancel') { const x = new Error('Megszakítva.'); x.name = 'AbortError'; return x; }
+      if (why?.startsWith('timeout:')) return timeoutError(+why.slice(8));
+      return e;
+    },
+  };
+}
+
+function httpError(status, data) {
+  const msg = data?.error?.message || `HTTP ${status}`;
+  let text = msg;
+  if ((status === 400 && /API key/i.test(msg)) || status === 401) text = 'A Google nem fogadta el a kulcsot. Másold ki újra az AI Studióból (Create API key), és ellenőrizd, hogy teljes-e.';
+  else if (status === 403) text = 'A kulcs nem jogosult erre (403). Ellenőrizd a Google AI Studióban.';
+  else if (status === 404) text = `A „${currentModel()}” modell nem elérhető. Válassz másikat a Profilban.`;
+  else if (status === 429) text = 'Túl sok kérés / elfogyott az ingyenes keret (429). Próbáld kicsit később, vagy válts Flash-Lite modellre.';
+  else if (status >= 500) text = `A Google szervere most hibát adott (${status}). Próbáld újra pár másodperc múlva.`;
+  const err = new Error(text);
+  err.status = status; err.raw = msg;
+  return err;
+}
+
+async function call(path, { method = 'GET', body, signal, timeout = TOTAL_MS } = {}) {
   const key = store.geminiKey.get();
   if (!key) throw new Error('Nincs megadva Gemini API kulcs (Profil → Saját AI).');
-  let res;
+  const c = controller(signal, timeout);
   try {
-    res = await fetch(`${BASE}/${path}`, {
-      method,
-      signal,
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-  } catch (e) {
-    if (e.name === 'AbortError') throw e;
-    throw new Error('Nem érem el a Google-t. Van internet? (Hálózati hiba)');
+    let res;
+    try {
+      res = await fetch(`${BASE}/${path}`, {
+        method,
+        signal: c.signal,
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch (e) {
+      if (e.name === 'AbortError') throw c.error(e);
+      throw new Error('Nem érem el a Google-t. Van internet? (Hálózati hiba)');
+    }
+    const data = await res.json().catch((e) => { if (e.name === 'AbortError') throw c.error(e); return {}; });
+    if (!res.ok) throw httpError(res.status, data);
+    return data;
+  } finally { c.done(); }
+}
+
+// Thinking eats the output budget and time on 2.5/3.x models: keep it low for a chat helper
+function thinkingFor(model) {
+  const v = parseFloat((model.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
+  if (v >= 3) return { thinkingLevel: 'low' };
+  if (v >= 2.5) return /pro/.test(model) ? { thinkingBudget: 128 } : { thinkingBudget: 0 };
+  return null;
+}
+const noThinking = new Set(); // models that rejected thinkingConfig
+function withThinking(model, generationConfig) {
+  const t = noThinking.has(model) ? null : thinkingFor(model);
+  return t ? { ...generationConfig, thinkingConfig: t } : generationConfig;
+}
+const thinkingRejected = (e) => e.status === 400 && /thinking/i.test(e.raw || '');
+
+// generateContent with the thinking fallback
+async function generate(body, opts = {}) {
+  const model = currentModel();
+  const send = () => call(`models/${model}:generateContent`, { ...opts, method: 'POST', body: { ...body, generationConfig: withThinking(model, body.generationConfig) } });
+  try { return await send(); } catch (e) {
+    if (!thinkingRejected(e)) throw e;
+    noThinking.add(model);
+    return send();
   }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const msg = data?.error?.message || `HTTP ${res.status}`;
-    if ((res.status === 400 && /API key/i.test(msg)) || res.status === 401) throw new Error('A Google nem fogadta el a kulcsot. Másold ki újra az AI Studióból (Create API key), és ellenőrizd, hogy teljes-e.');
-    if (res.status === 403) throw new Error('A kulcs nem jogosult erre (403). Ellenőrizd a Google AI Studióban.');
-    if (res.status === 404) throw new Error(`A „${currentModel()}” modell nem elérhető. Válassz másikat a Profilban.`);
-    if (res.status === 429) throw new Error('Túl sok kérés / elfogyott a keret (429). Próbáld kicsit később.');
-    throw new Error(msg);
-  }
-  return data;
+}
+
+// Streaming generateContent (SSE). onText gets the full text so far.
+async function stream(body, { signal, onText } = {}) {
+  const key = store.geminiKey.get();
+  if (!key) throw new Error('Nincs megadva Gemini API kulcs (Profil → Saját AI).');
+  const model = currentModel();
+  const c = controller(signal, FIRST_BYTE_MS);
+  const started = Date.now();
+  let text = '', finish = '', blocked = '';
+  const eat = (chunk) => {
+    let d; try { d = JSON.parse(chunk); } catch { return; }
+    if (d.error) throw httpError(d.error.code || 500, d);
+    if (d.promptFeedback?.blockReason) blocked = d.promptFeedback.blockReason;
+    const cand = d.candidates?.[0];
+    if (cand?.finishReason) finish = cand.finishReason;
+    const add = (cand?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('');
+    if (add) { text += add; onText?.(text); }
+  };
+  try {
+    let res;
+    try {
+      res = await fetch(`${BASE}/models/${model}:streamGenerateContent?alt=sse`, {
+        method: 'POST',
+        signal: c.signal,
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({ ...body, generationConfig: withThinking(model, body.generationConfig) }),
+      });
+    } catch (e) {
+      if (e.name === 'AbortError') throw c.error(e);
+      throw new Error('Nem érem el a Google-t. Van internet? (Hálózati hiba)');
+    }
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      const err = httpError(res.status, data);
+      if (thinkingRejected(err) && !noThinking.has(model)) { noThinking.add(model); c.done(); return stream(body, { signal, onText }); }
+      throw err;
+    }
+    const lines = (buf) => buf.split(/\r?\n/).filter((l) => l.startsWith('data:')).forEach((l) => eat(l.slice(5).trim()));
+    if (!res.body?.getReader) {
+      lines(await res.text());
+    } else {
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      for (;;) {
+        let r;
+        try { r = await reader.read(); } catch (e) { throw c.error(e); }
+        if (r.done) break;
+        // alive: from now on only a stall (no bytes for 30 s) or the total limit stops it
+        c.arm(Math.min(FIRST_BYTE_MS, Math.max(1000, TOTAL_MS - (Date.now() - started))));
+        buf += dec.decode(r.value, { stream: true });
+        const cut = buf.lastIndexOf('\n');
+        if (cut >= 0) { lines(buf.slice(0, cut)); buf = buf.slice(cut + 1); }
+      }
+      lines(buf + dec.decode());
+    }
+  } finally { c.done(); }
+  if (!text.trim()) throw emptyError(finish, blocked);
+  return text.trim();
+}
+
+function emptyError(finish, blocked) {
+  if (finish === 'SAFETY' || blocked) return new Error('A modell biztonsági okból nem válaszolt.');
+  if (finish === 'MAX_TOKENS') return new Error('A modell elfogyasztotta a keretet gondolkodásra, mielőtt válaszolt volna. Válassz Flash-Lite modellt a Profilban, vagy kérdezz rövidebben.');
+  return new Error('Üres válasz érkezett. Próbáld újra.');
 }
 
 // Returns usable text models, best guess first
@@ -50,8 +178,17 @@ export async function listModels() {
   return models.sort((a, b) => ver(b.id) - ver(a.id) || rank(b.id) - rank(a.id));
 }
 
+// Flash-Lite first: the largest free-tier quota and the fastest answers
 export function pickDefault(models) {
-  return (models.find((m) => /flash/.test(m.id) && !/(lite|exp|preview)/.test(m.id)) || models[0])?.id || FALLBACK_MODEL;
+  const stable = (m) => !/(exp|preview)/.test(m.id);
+  return (models.find((m) => /flash-lite/.test(m.id) && stable(m)) || models.find((m) => /flash/.test(m.id) && stable(m)) || models[0])?.id || FALLBACK_MODEL;
+}
+
+// Tiny real generation, used by the key test: proves the chosen model answers
+export async function ping() {
+  const t0 = Date.now();
+  await generate({ contents: [{ role: 'user', parts: [{ text: 'Válaszolj egyetlen szóval: ok' }] }], generationConfig: { maxOutputTokens: 256 } }, { timeout: 25000 });
+  return Date.now() - t0;
 }
 
 // ---------- context ----------
@@ -96,23 +233,22 @@ Ha hiányzik egy fontos adat a jó válaszhoz, kérdezz vissza röviden (max 3 k
 A felhasználó adatai:
 ${userContext()}`;
 
-export async function chat(history, { signal } = {}) {
+export async function chat(history, { signal, onText } = {}) {
   const contents = history.slice(-14).map((m) => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.text }] }));
-  const data = await call(`models/${currentModel()}:generateContent`, {
-    method: 'POST',
-    signal,
-    body: { systemInstruction: { parts: [{ text: SYSTEM() }] }, contents, generationConfig: { temperature: 0.7, maxOutputTokens: 2048 } },
-  });
-  return extractText(data);
+  const body = { systemInstruction: { parts: [{ text: SYSTEM() }] }, contents, generationConfig: { temperature: 0.7, maxOutputTokens: 8192 } };
+  try {
+    return await stream(body, { signal, onText });
+  } catch (e) {
+    // some WebViews/proxies break SSE: one plain retry, unless it was the user or a real API error
+    if (e.name === 'AbortError' || e.status || !/Hálózati hiba/.test(e.message)) throw e;
+    return extractText(await generate(body, { signal }));
+  }
 }
 
 function extractText(data) {
   const cand = data?.candidates?.[0];
-  const text = cand?.content?.parts?.map((p) => p.text || '').join('') || '';
-  if (!text) {
-    if (cand?.finishReason === 'SAFETY' || data?.promptFeedback?.blockReason) throw new Error('A modell biztonsági okból nem válaszolt.');
-    throw new Error('Üres válasz érkezett.');
-  }
+  const text = (cand?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('');
+  if (!text.trim()) throw emptyError(cand?.finishReason, data?.promptFeedback?.blockReason);
   return text.trim();
 }
 
@@ -121,7 +257,7 @@ const RECIPE_SHAPE = `{"t": "recept neve", "em": "egyetlen étel-emoji", "cui": 
 
 const DIFF_RULES = 'Nehézségek: easy = max 15 perc, max 7 alapanyag, minimális előkészület; medium = hétköznapi laktató főétel 25–50 perc; hard = összetett, több lépéses vagy hosszabb előkészítésű (pác, lassú főzés, házi szósz).';
 
-export async function generateRecipes({ count = 1, difficulty, pantry, meal, extra } = {}) {
+export async function generateRecipes({ count = 1, difficulty, pantry, meal, extra, signal } = {}) {
   const prompt = `Készíts ${count} ${count > 1 ? 'különböző, változatos' : ''} receptet a felhasználónak, az adatai alapján személyre szabva (cél, makrók, kedvelt konyhák és alapanyagok, korlátozások szigorú betartása, főzési idő, költségkeret).
 ${difficulty ? `Nehézség: ${difficulty}.` : count > 1 ? 'Vegyesen: egyszerű, közepes és nehéz is legyen köztük.' : ''}
 ${meal ? `Étkezés: ${meal}.` : ''}
@@ -130,28 +266,25 @@ ${extra || ''}
 ${DIFF_RULES}
 A makrók legyenek reálisak, az alapanyagmennyiségekből számolva, adagonként. Magyar boltban kapható alapanyagok, magyar mértékegységek.
 Válasz: CSAK egy JSON tömb, elemei pontosan ilyen alakúak: ${RECIPE_SHAPE}`;
-  return structured(prompt);
+  return structured(prompt, { signal });
 }
 
-export async function transformRecipe(recipeText, instruction) {
+export async function transformRecipe(recipeText, instruction, { signal } = {}) {
   const prompt = `Alakítsd át ezt a receptet a felhasználónak. Kérés: ${instruction}
 Tartsd be a korlátozásait. Számold újra a makrókat reálisan, adagonként.
 Eredeti recept:
 ${recipeText}
 ${DIFF_RULES}
 Válasz: CSAK egy 1 elemű JSON tömb, pontosan ilyen alakú elemmel: ${RECIPE_SHAPE}`;
-  return structured(prompt);
+  return structured(prompt, { signal });
 }
 
-async function structured(prompt) {
-  const data = await call(`models/${currentModel()}:generateContent`, {
-    method: 'POST',
-    body: {
-      systemInstruction: { parts: [{ text: SYSTEM() }] },
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.85, responseMimeType: 'application/json', maxOutputTokens: 8192 },
-    },
-  });
+async function structured(prompt, { signal } = {}) {
+  const data = await generate({
+    systemInstruction: { parts: [{ text: SYSTEM() }] },
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig: { temperature: 0.85, responseMimeType: 'application/json', maxOutputTokens: 8192 },
+  }, { signal, timeout: 120000 });
   const text = extractText(data);
   let parsed;
   try { parsed = JSON.parse(text); }

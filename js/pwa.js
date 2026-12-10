@@ -3,7 +3,7 @@ import { store } from './store.js';
 import { toast } from './ui.js';
 import { isNative, setSystemBars } from './native.js';
 
-export const APP_VERSION = '1.1.1';
+export const APP_VERSION = '1.1.2';
 
 // ---------- theme ----------
 const mq = window.matchMedia('(prefers-color-scheme: light)');
