@@ -6,7 +6,7 @@ import { listModels, pickDefault, currentModel } from '../gemini.js';
 import { restart as restartOnboarding } from './onboarding.js';
 import { applyTheme, installState, promptInstall, checkForUpdate, APP_VERSION } from '../pwa.js';
 import { go } from '../router.js';
-import { shareJsonFile } from '../native.js';
+import { shareJsonFile, isNative } from '../native.js';
 
 let showKey = false;
 let models = null;
@@ -39,7 +39,15 @@ export function render(root, parts, query) {
         <div class="field mt-16"><label for="gmodel">Modell</label>
           <select id="gmodel" class="input" data-model>${(models || [{ id: currentModel(), label: currentModel() }]).map((m) => `<option value="${esc(m.id)}" ${m.id === currentModel() ? 'selected' : ''}>${esc(m.label)} (${esc(m.id)})</option>`).join('')}</select></div>
         <div class="small muted mt-8" data-aistatus>${models ? `${models.length} elérhető modell betöltve.` : 'A „Teszt” betölti a kulcsodhoz elérhető modelleket.'}</div>
-        <div class="notice mt-12">${icon.info}<span>A kulcs kizárólag ennek a böngészőnek a localStorage-ában van (<code>repcheck.geminiKey</code>), csak a Google API-nak megy el, és nem része az exportnak. Kulcsot az aistudio.google.com oldalon kérhetsz.</span></div>
+        ${key ? '' : `<div class="card flat mt-16" style="background:var(--surface-2);border:0">
+          <div class="h-sm">Így szerzel kulcsot (ingyenes, 1 perc)</div>
+          <ol class="small" style="padding-left:20px;margin:10px 0 12px;line-height:1.7">
+            <li>Nyisd meg a Google AI Studiót, és jelentkezz be a Google-fiókoddal.</li>
+            <li>Koppints a <b>Create API key</b> gombra, majd másold ki a kulcsot.</li>
+            <li>Illeszd be fent, koppints a <b>Mentés</b>, majd a <b>Teszt</b> gombra.</li>
+          </ol>
+          <a class="btn sm ghost block" href="https://aistudio.google.com/apikey" ${isNative ? '' : 'target="_blank" rel="noopener"'}>${icon.key} Google AI Studio megnyitása</a></div>`}
+        <div class="notice mt-12">${icon.info}<span>A kulcs csak ezen a telefonon tárolódik, kizárólag a Google Gemini API-nak megy el, és nem része az exportnak. Kulcs nélkül is minden működik, csak a Saját AI nem.</span></div>
       </div></div>
 
     <div class="section"><div class="section-head"><h2 class="h-md">Megjelenés és edzés</h2></div>

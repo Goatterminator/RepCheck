@@ -1,6 +1,6 @@
 /* RepCheck service worker — offline app shell (cache first, versioned).
    Bump VERSION on every release so clients get the "Új verzió" prompt. */
-const VERSION = 'repcheck-v1.1.0';
+const VERSION = 'repcheck-v1.1.1';
 const SHELL = [
   './',
   './index.html',
