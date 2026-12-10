@@ -1,0 +1,178 @@
+// Profile & settings: targets, Gemini key/model, theme, data, install
+import { store, flush } from '../store.js';
+import { esc, icon, fmt, toast, confirmSheet, sheet } from '../ui.js';
+import { GOALS, calcTargets } from '../nutrition.js';
+import { listModels, pickDefault, currentModel } from '../gemini.js';
+import { restart as restartOnboarding } from './onboarding.js';
+import { applyTheme, installState, promptInstall, checkForUpdate, APP_VERSION } from '../pwa.js';
+import { go } from '../router.js';
+
+let showKey = false;
+let models = null;
+
+export function render(root, parts, query) {
+  const s = store.get();
+  const p = s.profile, t = s.targets;
+  const key = store.geminiKey.get();
+  const inst = installState();
+  root.innerHTML = `<div class="view">
+    <div class="topbar"><h1 class="h-lg">Profil</h1></div>
+
+    <div class="card">
+      <div class="row"><div class="avatar">${esc((p.name || 'R')[0].toUpperCase())}</div>
+        <div class="grow"><div class="h-sm">${esc(p.name)}</div><div class="small muted num">${p.age} év · ${p.height} cm · ${fmt.n(p.weight, 1)} kg · ${GOALS[p.goal]?.label}</div></div></div>
+      <div class="kv mt-16">
+        <div><div class="v num">${fmt.n(t.kcal)}</div><div class="k">kcal / nap</div></div>
+        <div><div class="v num">${t.p} g</div><div class="k">Fehérje</div></div>
+        <div><div class="v num">${fmt.n(t.water / 1000, 2)} l</div><div class="k">Víz</div></div>
+      </div>
+      <div class="row mt-12"><button class="btn sm ghost grow" data-redo>${icon.edit} Kérdőív újra</button><button class="btn sm ghost grow" data-targets>Célok kézzel</button></div>
+    </div>
+
+    <div class="section" id="ai"><div class="section-head"><h2 class="h-md">Saját AI (Gemini)</h2>${key ? '<span class="badge lime">Aktív</span>' : '<span class="badge">Nincs kulcs</span>'}</div>
+      <div class="card">
+        <div class="field"><label for="gkey">Gemini API kulcs</label>
+          <div class="input-wrap"><input id="gkey" class="input" data-key type="${showKey ? 'text' : 'password'}" value="${esc(key)}" placeholder="AIza…" autocomplete="off" autocapitalize="off" spellcheck="false" style="padding-right:52px">
+          <button class="suffix-btn" data-eye aria-label="${showKey ? 'Kulcs elrejtése' : 'Kulcs megjelenítése'}">${showKey ? icon.eyeOff : icon.eye}</button></div></div>
+        <div class="row mt-12"><button class="btn sm primary grow" data-savekey>Mentés</button><button class="btn sm ghost grow" data-test ${key ? '' : 'disabled'}>Teszt</button>${key ? `<button class="btn sm danger" data-delkey aria-label="Kulcs törlése">${icon.trash}</button>` : ''}</div>
+        <div class="field mt-16"><label for="gmodel">Modell</label>
+          <select id="gmodel" class="input" data-model>${(models || [{ id: currentModel(), label: currentModel() }]).map((m) => `<option value="${esc(m.id)}" ${m.id === currentModel() ? 'selected' : ''}>${esc(m.label)} (${esc(m.id)})</option>`).join('')}</select></div>
+        <div class="small muted mt-8" data-aistatus>${models ? `${models.length} elérhető modell betöltve.` : 'A „Teszt” betölti a kulcsodhoz elérhető modelleket.'}</div>
+        <div class="notice mt-12">${icon.info}<span>A kulcs kizárólag ennek a böngészőnek a localStorage-ában van (<code>repcheck.geminiKey</code>), csak a Google API-nak megy el, és nem része az exportnak. Kulcsot az aistudio.google.com oldalon kérhetsz.</span></div>
+      </div></div>
+
+    <div class="section"><div class="section-head"><h2 class="h-md">Megjelenés és edzés</h2></div>
+      <div class="list">
+        <div class="list-item" style="flex-wrap:wrap"><span>Téma</span><div class="seg" style="flex:1 1 200px">${[['dark', 'Sötét'], ['light', 'Világos'], ['system', 'Auto']].map(([k, v]) => `<button data-theme-set="${k}" class="${s.settings.theme === k ? 'on' : ''}">${v}</button>`).join('')}</div></div>
+        <div class="list-item"><span class="grow">Pihenőidő<div class="small muted">${s.settings.restSec ? 'Fix érték minden gyakorlatnál' : 'Gyakorlatonként a programból'}</div></span>
+          <span class="stepper"><button data-rest="-15">−</button><span class="val num" style="min-width:52px">${s.settings.restSec ? s.settings.restSec + ' mp' : 'auto'}</span><button data-rest="15">+</button></span></div>
+        <label class="list-item"><span class="grow">Hangjelzés a pihenő végén</span><span class="switch"><input type="checkbox" data-sound ${s.settings.sound ? 'checked' : ''}><span></span></span></label>
+      </div></div>
+
+    <div class="section"><div class="section-head"><h2 class="h-md">Adatok</h2></div>
+      <div class="list">
+        <button class="list-item" data-export>${icon.download}<span class="grow">Mentés JSON fájlba<div class="small muted">${s.sessions.length} edzés · ${s.customRecipes.length} saját recept</div></span></button>
+        <label class="list-item" style="cursor:pointer">${icon.upload}<span class="grow">Visszaállítás JSON-ból</span><input type="file" accept="application/json,.json" data-import hidden></label>
+        <button class="list-item" data-wipe style="color:var(--danger)">${icon.trash}<span class="grow">Minden adat törlése</span></button>
+      </div></div>
+
+    <div class="section"><div class="section-head"><h2 class="h-md">Alkalmazás</h2><span class="tiny faint num">v${APP_VERSION}</span></div>
+      <div class="list">
+        ${inst.installed ? `<div class="list-item">${icon.phone}<span class="grow">Telepítve a kezdőképernyőre</span>${icon.check.replace('<svg', '<svg style="width:20px;height:20px;color:var(--accent-text)"')}</div>`
+          : `<button class="list-item" data-install>${icon.phone}<span class="grow">Telepítés a kezdőképernyőre<div class="small muted">${inst.canPrompt ? 'Egy koppintás' : inst.ios ? 'Safari: Megosztás → Főképernyőhöz adás' : 'Böngésző menü → Alkalmazás telepítése'}</div></span><span class="chev">${icon.chev}</span></button>`}
+        <button class="list-item" data-update>${icon.refresh}<span class="grow">Frissítés keresése</span></button>
+      </div>
+      <p class="tiny faint center mt-16">RepCheck · minden adat a készüléken marad</p>
+    </div>
+  </div>`;
+  if (query.ai) requestAnimationFrame(() => root.querySelector('#ai')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  bind(root);
+}
+
+function bind(root) {
+  const rerender = () => { const y = window.scrollY; render(root, [], {}); window.scrollTo(0, y); };
+  root.querySelector('[data-redo]').addEventListener('click', () => { restartOnboarding(); go('#/onboarding'); });
+  root.querySelector('[data-targets]').addEventListener('click', () => targetsSheet(rerender));
+
+  root.querySelector('[data-eye]').addEventListener('click', () => {
+    showKey = !showKey;
+    const inp = root.querySelector('[data-key]');
+    inp.type = showKey ? 'text' : 'password';
+    root.querySelector('[data-eye]').innerHTML = showKey ? icon.eyeOff : icon.eye;
+  });
+  root.querySelector('[data-savekey]').addEventListener('click', async () => {
+    const v = root.querySelector('[data-key]').value.trim();
+    if (v && !/^[\w-]{20,}$/.test(v)) { toast('Ez nem tűnik API kulcsnak'); return; }
+    store.geminiKey.set(v);
+    toast(v ? 'Kulcs mentve ezen az eszközön' : 'Kulcs törölve');
+    if (v) await testKey(root); else rerender();
+  });
+  root.querySelector('[data-test]')?.addEventListener('click', () => testKey(root));
+  root.querySelector('[data-delkey]')?.addEventListener('click', async () => {
+    if (await confirmSheet('Törlöd a Gemini kulcsot erről az eszközről?', { ok: 'Törlés', danger: true })) { store.geminiKey.set(''); models = null; rerender(); }
+  });
+  root.querySelector('[data-model]').addEventListener('change', (e) => { store.update((s) => { s.settings.model = e.target.value; }, { silent: true }); toast(`Modell: ${e.target.value}`); });
+
+  root.querySelectorAll('[data-theme-set]').forEach((b) => b.addEventListener('click', () => {
+    store.update((s) => { s.settings.theme = b.dataset.themeSet; }, { silent: true }); applyTheme(); rerender();
+  }));
+  root.querySelectorAll('[data-rest]').forEach((b) => b.addEventListener('click', () => {
+    store.update((s) => { const v = (s.settings.restSec || (+b.dataset.rest > 0 ? 45 : 0)) + +b.dataset.rest; s.settings.restSec = v < 30 ? 0 : Math.min(600, v); }, { silent: true });
+    rerender();
+  }));
+  root.querySelector('[data-sound]').addEventListener('change', (e) => store.update((s) => { s.settings.sound = e.target.checked; }, { silent: true }));
+
+  root.querySelector('[data-export]').addEventListener('click', exportData);
+  root.querySelector('[data-import]').addEventListener('change', async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    try {
+      const obj = JSON.parse(await file.text());
+      if (!(await confirmSheet('A visszaállítás felülírja a jelenlegi adataidat ezen az eszközön. Folytatod?', { ok: 'Visszaállítás' }))) return;
+      store.import(obj); toast('Adatok visszaállítva'); go('#/today');
+    } catch (err) { toast(err.message || 'Hibás fájl'); }
+    e.target.value = '';
+  });
+  root.querySelector('[data-wipe]').addEventListener('click', async () => {
+    if (await confirmSheet('Minden edzés, recept és beállítás törlődik erről az eszközről. Előtte érdemes exportálni. Biztos?', { ok: 'Mindent törlök', danger: true })) {
+      store.reset(); restartOnboarding(); go('#/onboarding');
+    }
+  });
+  root.querySelector('[data-install]')?.addEventListener('click', async () => {
+    const r = await promptInstall();
+    if (r === 'ios') sheet(`<ol style="padding-left:20px;line-height:1.8;margin-top:0"><li>Nyisd meg az oldalt <b>Safariban</b>.</li><li>Koppints a <b>Megosztás</b> ikonra (négyzet felfelé nyíllal).</li><li>Válaszd a <b>Főképernyőhöz adás</b> lehetőséget.</li></ol>`, { title: 'Telepítés iPhone-ra' });
+    else if (r === 'manual') sheet(`<p style="margin-top:0;line-height:1.6">Chrome / Samsung Internet: nyisd meg a böngésző menüjét (⋮ vagy ☰), és válaszd a <b>Hozzáadás a kezdőképernyőhöz</b> / <b>Alkalmazás telepítése</b> lehetőséget.</p>`, { title: 'Telepítés' });
+    else if (r === 'accepted') rerender();
+  });
+  root.querySelector('[data-update]').addEventListener('click', async () => {
+    const r = await checkForUpdate();
+    toast(r === 'none' ? 'A legfrissebb verziót használod' : r === 'found' ? 'Új verzió töltődik…' : 'Offline vagy nincs service worker');
+  });
+}
+
+async function testKey(root) {
+  const st = root.querySelector('[data-aistatus]');
+  st.textContent = 'Kapcsolódás…';
+  try {
+    models = await listModels();
+    if (!models.length) throw new Error('A kulcs működik, de nem találtam szöveges Gemini modellt.');
+    const cur = store.get().settings.model;
+    if (!cur || !models.some((m) => m.id === cur)) store.update((s) => { s.settings.model = pickDefault(models); }, { silent: true });
+    toast('Kapcsolat rendben ✓');
+  } catch (e) {
+    models = null;
+    st.textContent = e.message;
+    toast(e.message);
+    return;
+  }
+  const y = window.scrollY; render(root, [], {}); window.scrollTo(0, y);
+}
+
+function exportData() {
+  flush();
+  const blob = new Blob([JSON.stringify(store.export(), null, 2)], { type: 'application/json' });
+  const name = `repcheck-mentes-${new Date().toISOString().slice(0, 10)}.json`;
+  const file = new File([blob], name, { type: 'application/json' });
+  if (navigator.canShare?.({ files: [file] }) && /Android|iPhone|iPad/i.test(navigator.userAgent)) {
+    navigator.share({ files: [file], title: 'RepCheck mentés' }).catch(() => download(blob, name));
+  } else download(blob, name);
+}
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  toast('Mentés letöltve');
+}
+
+function targetsSheet(done) {
+  const t = { ...store.get().targets };
+  const row = (k, l, u) => `<div class="big-num"><span class="lbl">${l}</span><span class="ctl"><input class="num" type="number" inputmode="numeric" data-t="${k}" value="${t[k]}"><span class="unit">${u}</span></span></div>`;
+  const { el, close } = sheet(`<div class="stack">${row('kcal', 'Kalória', 'kcal')}${row('p', 'Fehérje', 'g')}${row('c', 'Szénhidrát', 'g')}${row('f', 'Zsír', 'g')}${row('water', 'Víz', 'ml')}</div>
+    <div class="row mt-16"><button class="btn ghost grow" data-auto>Automatikus</button><button class="btn primary grow" data-save>Mentés</button></div>`, { title: 'Napi célok' });
+  el.querySelector('[data-save]').onclick = () => {
+    el.querySelectorAll('[data-t]').forEach((i) => { t[i.dataset.t] = Math.max(0, Math.round(+i.value || 0)); });
+    store.update((s) => { s.targets = { ...s.targets, ...t }; }, { silent: true }); close(); done();
+  };
+  el.querySelector('[data-auto]').onclick = () => { store.update((s) => { s.targets = calcTargets(s.profile); }, { silent: true }); close(); done(); toast('Célok újraszámolva'); };
+}
+

@@ -1,0 +1,27 @@
+{
+  "name": "RepCheck – edzés és receptek",
+  "short_name": "RepCheck",
+  "description": "Edzésnapló, személyre szabott receptek és saját Gemini AI. Offline is működik.",
+  "id": "./",
+  "start_url": "./#/today",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#0D0E0C",
+  "theme_color": "#0D0E0C",
+  "lang": "hu",
+  "dir": "ltr",
+  "categories": ["health", "fitness", "food", "lifestyle"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Edzés indítása", "short_name": "Edzés", "url": "./#/train", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Receptek", "short_name": "Receptek", "url": "./#/recipes", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Saját AI", "short_name": "AI", "url": "./#/ai", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}
